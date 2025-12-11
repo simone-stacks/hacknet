@@ -20,6 +20,7 @@ use_test_genesis_chainstate = true
 pox_sync_sample_secs = 0
 wait_time_for_blocks = 200
 microblock_frequency = 1000
+txindex = true
 
 fault_injection_block_push_fail_probability = $BLOCK_PUSH_FAIL_PROBABILITY
 
