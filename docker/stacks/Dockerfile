@@ -6,7 +6,7 @@ ARG STACKS_CORE_BASE_BRANCH=master
 RUN echo "Building Stacks Core from branch: $STACKS_CORE_BASE_BRANCH"
 
 # Clone the specified branch from GitHub
-RUN git clone --branch $STACKS_CORE_BASE_BRANCH --single-branch --depth=1 https://github.com/stacks-network/stacks-core.git /code/stacks-core
+RUN git clone --branch $STACKS_CORE_BASE_BRANCH --single-branch --depth=1 https://github.com/simone-stacks/stacks-core.git /code/stacks-core
 WORKDIR /code/stacks-core
 RUN apt-get update && apt-get install -y git libclang-dev llvm
 
