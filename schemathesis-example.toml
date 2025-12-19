@@ -1,0 +1,13 @@
+# Schemathesis configuration file
+# Test SM addresses (mainnet addresses) against the API
+
+[parameters]
+# Global parameter overrides - use SM addresses to test mainnet address handling
+principal = "SM26NBC8SFHNW4P1Y4DFH27974P56WN86C92HPEHH"
+contract_address = "SM26NBC8SFHNW4P1Y4DFH27974P56WN86C92HPEHH"
+trait_contract_address = "SM26NBC8SFHNW4P1Y4DFH27974P56WN86C92HPEHH"
+
+# For the sender field in request bodies (call-read endpoint)
+[[operations]]
+include-path-regex = ".*/call-read/.*"
+parameters = { "body.sender" = "SM26NBC8SFHNW4P1Y4DFH27974P56WN86C92HPEHH" }
