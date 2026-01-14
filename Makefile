@@ -15,6 +15,21 @@ endif
 # UID and GID are not currently used, but may be later to ensure consistent file permissions
 export UID := $(shell getent passwd $$(whoami) | cut -d":" -f 3)
 export GID := $(shell getent passwd $$(whoami) | cut -d":" -f 4)
+
+# Local binary support - set USE_LOCAL_BINARIES=true to use pre-compiled binaries
+# instead of building from git. Binaries must be placed at:
+#   docker/stacks/stacks-node-local
+#   docker/stacks/stacks-signer-local
+ifdef USE_LOCAL_BINARIES
+export STACKS_NODE_TARGET := stacks-node-local
+export STACKS_SIGNER_TARGET := stacks-signer-local
+$(info Using local binaries (USE_LOCAL_BINARIES=true))
+$(info   - stacks-node target: stacks-node-local)
+$(info   - stacks-signer target: stacks-signer-local)
+else
+export STACKS_NODE_TARGET := stacks-node
+export STACKS_SIGNER_TARGET := stacks-signer
+endif
 EPOCH := $(shell date +%s)
 PWD = $(shell pwd)
 # Set a unique project name (used for checking if the network is running)
@@ -44,12 +59,43 @@ $(CHAINSTATE_DIR): /usr/bin/tar /usr/bin/zstd
 		fi
 	fi
 
+# Verify local binaries exist when USE_LOCAL_BINARIES is set
+check-local-binaries:
+ifdef USE_LOCAL_BINARIES
+	@if [ ! -f "$(PWD)/docker/stacks/stacks-node-local" ]; then \
+		echo ""; \
+		echo "ERROR: Local binary not found: docker/stacks/stacks-node-local"; \
+		echo ""; \
+		echo "To use local binaries, first build stacks-core and copy the binaries:"; \
+		echo "  cd /path/to/stacks-core"; \
+		echo "  cargo build --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer"; \
+		echo "  cp target/debug/stacks-node $(PWD)/docker/stacks/stacks-node-local"; \
+		echo "  cp target/debug/stacks-signer $(PWD)/docker/stacks/stacks-signer-local"; \
+		echo ""; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(PWD)/docker/stacks/stacks-signer-local" ]; then \
+		echo ""; \
+		echo "ERROR: Local binary not found: docker/stacks/stacks-signer-local"; \
+		echo ""; \
+		echo "To use local binaries, first build stacks-core and copy the binaries:"; \
+		echo "  cd /path/to/stacks-core"; \
+		echo "  cargo build --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer"; \
+		echo "  cp target/debug/stacks-node $(PWD)/docker/stacks/stacks-node-local"; \
+		echo "  cp target/debug/stacks-signer $(PWD)/docker/stacks/stacks-signer-local"; \
+		echo ""; \
+		exit 1; \
+	fi
+	@echo "Local binaries found:"
+	@ls -la $(PWD)/docker/stacks/stacks-node-local $(PWD)/docker/stacks/stacks-signer-local
+endif
+
 # Build the images with a cache if present
-build: check-not-running
+build: check-not-running check-local-binaries
 	COMPOSE_BAKE=true PWD=$(PWD) docker compose -f docker/docker-compose.yml --profile default -p $(PROJECT) build
 
 # Build the images without a cache (default uses cache)
-build-no-cache: check-not-running
+build-no-cache: check-not-running check-local-binaries
 	COMPOSE_BAKE=true PWD=$(PWD) docker compose -f docker/docker-compose.yml --profile default -p $(PROJECT) build --no-cache
 
 # Set env var of what the statically defined chainstate dir is
@@ -220,5 +266,33 @@ monitor:
 clean: down-force
 	sudo rm -rf ./docker/chainstate/*
 
-.PHONY: build build-no-cache current-chainstate-dir check-not-running check-running check-params up genesis up-genesis down down-genesis down-force log log-all backup-logs snapshot pause unpause stop start restart stress test monitor clean
+# Copy local binaries from stacks-core. Usage: make copy-local-binaries STACKS_CORE_PATH=/path/to/stacks-core
+# By default looks for debug builds; use RELEASE=true for release builds
+STACKS_CORE_PATH ?= $(HOME)/stacks-core
+ifdef RELEASE
+STACKS_BUILD_DIR := $(STACKS_CORE_PATH)/target/release
+else
+STACKS_BUILD_DIR := $(STACKS_CORE_PATH)/target/debug
+endif
+
+copy-local-binaries:
+	@if [ ! -d "$(STACKS_CORE_PATH)" ]; then \
+		echo "ERROR: stacks-core directory not found at $(STACKS_CORE_PATH)"; \
+		echo "Usage: make copy-local-binaries STACKS_CORE_PATH=/path/to/stacks-core"; \
+		exit 1; \
+	fi
+	@if [ ! -f "$(STACKS_BUILD_DIR)/stacks-node" ]; then \
+		echo "ERROR: stacks-node binary not found at $(STACKS_BUILD_DIR)/stacks-node"; \
+		echo "Did you build stacks-core? Run:"; \
+		echo "  cd $(STACKS_CORE_PATH)"; \
+		echo "  cargo build --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer"; \
+		exit 1; \
+	fi
+	@echo "Copying binaries from $(STACKS_BUILD_DIR)..."
+	cp $(STACKS_BUILD_DIR)/stacks-node $(PWD)/docker/stacks/stacks-node-local
+	cp $(STACKS_BUILD_DIR)/stacks-signer $(PWD)/docker/stacks/stacks-signer-local
+	@echo "Done! Local binaries copied to docker/stacks/"
+	@ls -la $(PWD)/docker/stacks/stacks-node-local $(PWD)/docker/stacks/stacks-signer-local
+
+.PHONY: build build-no-cache current-chainstate-dir check-not-running check-running check-params check-local-binaries copy-local-binaries up genesis up-genesis down down-genesis down-force log log-all backup-logs snapshot pause unpause stop start restart stress test monitor clean
 .ONESHELL: all-in-one-shell

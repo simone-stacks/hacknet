@@ -2,3 +2,6 @@ docker/chainstate
 .current-chainstate-dir
 ignore
 .hypothesis
+# Local stacks binaries (generated, not committed)
+docker/stacks/stacks-node-local
+docker/stacks/stacks-signer-local

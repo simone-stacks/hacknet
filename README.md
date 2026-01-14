@@ -160,6 +160,167 @@ make up-prom
 make down-prom
 ```
 
+---
+
+## Using Local Stacks-Core Binaries
+
+By default, hacknet builds `stacks-node` and `stacks-signer` from a GitHub branch. You can instead use locally-compiled binaries from your own stacks-core repository. This is useful for:
+- Testing local changes before pushing to GitHub
+- Debugging with custom builds
+- Faster iteration (skip the git clone/build inside Docker)
+
+### Quick Start with Local Binaries
+
+#### 1. Build stacks-core locally
+
+```sh
+cd /path/to/stacks-core
+cargo build --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer
+```
+
+For release builds (optimized):
+```sh
+cargo build --release --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer
+```
+
+#### 2. Copy binaries to hacknet
+
+Use the helper command:
+```sh
+make copy-local-binaries STACKS_CORE_PATH=/path/to/stacks-core
+```
+
+For release builds:
+```sh
+RELEASE=true make copy-local-binaries STACKS_CORE_PATH=/path/to/stacks-core
+```
+
+Or copy manually:
+```sh
+cp /path/to/stacks-core/target/debug/stacks-node ./docker/stacks/stacks-node-local
+cp /path/to/stacks-core/target/debug/stacks-signer ./docker/stacks/stacks-signer-local
+```
+
+#### 3. Build and run with local binaries
+
+```sh
+USE_LOCAL_BINARIES=true make build-no-cache
+USE_LOCAL_BINARIES=true make genesis
+```
+
+### Switching Between Git and Local Builds
+
+| Mode | Command |
+|------|---------|
+| Git build (default) | `make build-no-cache && make genesis` |
+| Local binaries | `USE_LOCAL_BINARIES=true make build-no-cache && USE_LOCAL_BINARIES=true make genesis` |
+
+### Verify Which Binary is Running
+
+After starting the network, check the version:
+```sh
+curl -s http://localhost:20443/v2/info | jq -r '.server_version'
+```
+
+The commit hash in the version string indicates which build is running.
+
+---
+
+## Schemathesis API Fuzz Testing
+
+[Schemathesis](https://schemathesis.io/) performs fuzz testing against the stacks-node RPC API using the OpenAPI specification.
+
+### Prerequisites
+
+- Running hacknet instance
+- OpenAPI spec file (from stacks-core repo at `docs/rpc/openapi.yaml`)
+- Python 3 with uv (`pip install uv`)
+
+### Quick Start
+
+#### 1. Start hacknet
+
+```sh
+make genesis
+# Wait for the network to initialize (~45 seconds)
+sleep 45
+# Verify it's running
+curl -s http://localhost:20443/v2/info | jq -r '.server_version'
+```
+
+#### 2. Run Schemathesis
+
+Schemathesis must be run from the directory containing the OpenAPI spec to properly resolve `$ref` references.
+
+```sh
+# One-time setup
+python -m venv ~/venvs/schemathesis
+source ~/venvs/schemathesis/bin/activate
+pip install uv
+uv pip install schemathesis
+
+# Run from the specs directory (important for resolving $ref)
+cd /path/to/stacks-core/docs/rpc
+uvx schemathesis run openapi.yaml --url http://127.0.0.1:20443/
+```
+
+Or run with a specific seed for reproducibility:
+
+```sh
+uvx schemathesis run /path/to/stacks-core/docs/rpc/openapi.yaml \
+  --url http://127.0.0.1:20443/ \
+  --seed 7541026758596192631813321665027092353
+```
+
+### Complete Workflow: Test Local Changes
+
+This workflow tests your local stacks-core changes with Schemathesis:
+
+```sh
+# 1. Build your local stacks-core
+cd /path/to/stacks-core
+cargo build --features monitoring_prom,slog_json --bin stacks-node --bin stacks-signer
+
+# 2. Copy binaries to hacknet
+cd /path/to/hacknet
+make copy-local-binaries STACKS_CORE_PATH=/path/to/stacks-core
+
+# 3. Start hacknet with local binaries
+make down-force || true
+USE_LOCAL_BINARIES=true make build-no-cache
+USE_LOCAL_BINARIES=true make genesis
+
+# 4. Wait for initialization
+sleep 45
+curl -s http://localhost:20443/v2/info | jq -r '.server_version'
+
+# 5. Run Schemathesis (from specs directory)
+cd /path/to/stacks-core/docs/rpc
+uvx schemathesis run openapi.yaml --url http://127.0.0.1:20443/
+
+# 6. Shutdown when done
+cd /path/to/hacknet
+make down
+```
+
+### Quick Verification
+
+Confirm unsupported HTTP methods return 405:
+```sh
+curl -X TRACE http://localhost:20443/v2/info -i | head
+```
+
+### Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Connection refused | Wait longer for node startup, check `docker logs stacks-miner-1` |
+| OpenAPI $ref errors | Run schemathesis from the `docs/rpc` directory |
+| View node logs | `docker logs stacks-miner-1 -f` |
+| Force cleanup | `make down-force` |
+
+---
+
 ## Containers
 
 - **bitcoin**: Runs a bitcoin regtest node
